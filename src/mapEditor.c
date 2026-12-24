@@ -19,8 +19,61 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "mapEditor.h"
+#include "json/cJSON.h"
 
 static void capFrameRate(long *then, float *remainder);
+static void drawControls(void);
+static void drawControlsMenu(void);
+static void doEditorLogic(void);
+static void logic(void);
+static void openControlsMenu(void);
+static void closeControlsMenu(void);
+static void doControlsMenuLogic(void);
+static void loadEditorControls(void);
+static void saveEditorControls(void);
+static int isEditorControl(int type);
+static void clearEditorControl(int type);
+
+/*
+ * Mapping tasti dedicato del map editor: indipendente dalla config di gioco
+ * (app.config.keyControls) e persistente su file proprio, cosi l'utente puo
+ * personalizzare i tasti dell'editor senza toccare quelli del gioco.
+ */
+static int editorKeyControls[CONTROL_MAX];
+static int editorJoypadControls[CONTROL_MAX];
+
+/*
+ * Nome del tasto configurato per un controllo (es. "A", "SPACE").
+ * Serve per mostrare nei suggerimenti on-screen i tasti realmente
+ * usati dall'utente (importante su Anbernic dove i tasti sono pochi).
+ */
+static const char *controlKeyName(int type)
+{
+	/* buffer a rotazione: serve perche drawText puo formattare piu
+	 * chiavi %s nella stessa stringa e ogni chiamata deve avere
+	 * un buffer indipendente (SDL_GetScancodeName restituisce un
+	 * puntatore statico interno sovrascritto a ogni chiamata) */
+	static char names[4][32];
+	static int slot;
+	char *name;
+	SDL_Scancode key;
+
+	slot = (slot + 1) % 4;
+	name = names[slot];
+
+	key = (SDL_Scancode)editorKeyControls[type];
+
+	if (key == 0 || key >= MAX_KEYBOARD_KEYS)
+	{
+		return "?";
+	}
+
+	/* SDL_GetScancodeName restituisce un puntatore statico: lo copiamo */
+	strncpy(name, SDL_GetScancodeName(key), sizeof(name) - 1);
+	name[sizeof(name) - 1] = '\0';
+
+	return name;
+}
 
 static int tile;
 static int cameraTimer;
@@ -31,6 +84,10 @@ static Entity *entity;
 static Entity *selectedEntity;
 static int usingEndpoint;
 static int mode;
+static int showControls = 1;
+static int showControlsMenu = 0;
+static int controlsMenuSelected = 0;
+static int controlsMenuAwaiting = 0;
 static Node nodeListHead, *nodeListTail;
 
 static void createEntity(void)
@@ -65,6 +122,10 @@ static void deleteEntity(void)
 			}
 
 			prev->next = e->next;
+
+			/* L'entita' esce dalla lista della stage: il flag viene
+			 * azzerato perche' entityInStage() e' ora O(1). */
+			e->inStage = 0;
 
 			removeFromQuadtree(e, &world.quadtree);
 
@@ -235,11 +296,58 @@ static void save(void)
 	printf("Saving %s ... - done\n", filename);
 }
 
+/* cambia stage a runtime: salva prima quello corrente, poi carica il nuovo */
+static void changeStage(int n)
+{
+	Stage *s;
+
+	if (n < 0 || n == stage->id)
+	{
+		return;
+	}
+
+	/* salva il stage corrente prima di lasciarlo */
+	save();
+
+	s = getStage(n);
+
+	if (s == NULL)
+	{
+		s = malloc(sizeof(Stage));
+
+		if (s == NULL)
+		{
+			return;
+		}
+
+		memset(s, 0, sizeof(Stage));
+		world.stagesTail->next = s;
+		world.stagesTail = s;
+
+		s->id = n;
+		s->entityTail = &s->entityHead;
+	}
+
+	stage = s;
+
+	initQuadtree(&world.quadtree);
+
+	selectedEntity = NULL;
+
+	printf("Stage %d caricato\n", n);
+}
+
 static void addNode(int x, int y)
 {
 	Node *n;
 
 	n = malloc(sizeof(Node));
+
+	if (n == NULL)
+	{
+		return;
+	}
+
 	memset(n, 0, sizeof(Node));
 	nodeListTail->next = n;
 	nodeListTail = n;
@@ -255,6 +363,11 @@ static void floodFill(int to)
 
 	x = (app.mouse.x + world.camera.x) / TILE_SIZE;
 	y = (app.mouse.y + world.camera.y) / TILE_SIZE;
+
+	if (x < 0 || x >= MAP_WIDTH || y < 0 || y >= MAP_HEIGHT)
+	{
+		return;
+	}
 
 	from = stage->map[x][y];
 
@@ -288,7 +401,7 @@ static void floodFill(int to)
 	}
 }
 
-static void logic(void)
+static void doEditorLogic(void)
 {
 	int x, y;
 
@@ -299,7 +412,11 @@ static void logic(void)
 			case MODE_TILE:
 				x = (app.mouse.x + world.camera.x) / TILE_SIZE;
 				y = (app.mouse.y + world.camera.y) / TILE_SIZE;
-				stage->map[x][y] = tile;
+
+				if (x >= 0 && x < MAP_WIDTH && y >= 0 && y < MAP_HEIGHT)
+				{
+					stage->map[x][y] = tile;
+				}
 				break;
 
 			case MODE_ENT:
@@ -321,7 +438,11 @@ static void logic(void)
 			case MODE_TILE:
 				x = (app.mouse.x + world.camera.x) / TILE_SIZE;
 				y = (app.mouse.y + world.camera.y) / TILE_SIZE;
-				stage->map[x][y] = 0;
+
+				if (x >= 0 && x < MAP_WIDTH && y >= 0 && y < MAP_HEIGHT)
+				{
+					stage->map[x][y] = 0;
+				}
 				break;
 
 			case MODE_ENT:
@@ -363,53 +484,91 @@ static void logic(void)
 		}
 	}
 
-	if (app.keyboard[SDL_SCANCODE_SPACE])
+	/* salva con il tasto "use" configurato dall'utente (mapping dedicato editor) */
+	if (isEditorControl(CONTROL_USE))
 	{
-		app.keyboard[SDL_SCANCODE_SPACE] = 0;
+		clearEditorControl(CONTROL_USE);
 
 		save();
 	}
 
-	if (app.keyboard[SDL_SCANCODE_1])
+	/* tasti modalita (1/2/3 nel default): cambiano la modalita di lavoro */
+	if (isEditorControl(CONTROL_MODE_TILE))
 	{
-		app.keyboard[SDL_SCANCODE_1] = 0;
+		clearEditorControl(CONTROL_MODE_TILE);
 
 		mode = MODE_TILE;
 	}
 
-	if (app.keyboard[SDL_SCANCODE_2])
+	if (isEditorControl(CONTROL_MODE_ENT))
 	{
-		app.keyboard[SDL_SCANCODE_2] = 0;
+		clearEditorControl(CONTROL_MODE_ENT);
 
 		mode = MODE_ENT;
 	}
 
-	if (app.keyboard[SDL_SCANCODE_3])
+	if (isEditorControl(CONTROL_MODE_PICK))
 	{
-		app.keyboard[SDL_SCANCODE_3] = 0;
+		clearEditorControl(CONTROL_MODE_PICK);
 
 		mode = MODE_PICK;
 	}
 
-	if (app.keyboard[SDL_SCANCODE_F1])
+	/* F1 (o tasto configurato): toggle luci */
+	if (isEditorControl(CONTROL_TOGGLE_LIGHTS))
 	{
-		app.keyboard[SDL_SCANCODE_F1] = 0;
+		clearEditorControl(CONTROL_TOGGLE_LIGHTS);
 
 		app.dev.disableLights = !app.dev.disableLights;
 	}
 
+	/* esci con il tasto "pause" configurato (ESC nel default) */
+	if (isEditorControl(CONTROL_PAUSE))
+	{
+		clearEditorControl(CONTROL_PAUSE);
+
+		save();
+
+		exit(0);
+	}
+
+	/* stage precedente/successivo: fire/map configurati (Q/E nel default) */
+	if (isEditorControl(CONTROL_FIRE))
+	{
+		clearEditorControl(CONTROL_FIRE);
+
+		changeStage(stage->id - 1);
+	}
+
+	if (isEditorControl(CONTROL_MAP))
+	{
+		clearEditorControl(CONTROL_MAP);
+
+		changeStage(stage->id + 1);
+	}
+
+	/* TAB: nascondi/mostra la barra dei controlli */
+	if (app.keyboard[SDL_SCANCODE_TAB])
+	{
+		app.keyboard[SDL_SCANCODE_TAB] = 0;
+
+		showControls = !showControls;
+	}
+
 	if (mode == MODE_TILE)
 	{
-		if (app.keyboard[SDL_SCANCODE_F2])
+		/* F2 (o tasto configurato): floodFill col tile corrente */
+		if (isEditorControl(CONTROL_FLOOD_FILL))
 		{
-			app.keyboard[SDL_SCANCODE_F2] = 0;
+			clearEditorControl(CONTROL_FLOOD_FILL);
 
 			floodFill(tile);
 		}
 
-		if (app.keyboard[SDL_SCANCODE_F3])
+		/* F3 (o tasto configurato): azzera i tile (floodFill 0) */
+		if (isEditorControl(CONTROL_FLOOD_CLEAR))
 		{
-			app.keyboard[SDL_SCANCODE_F3] = 0;
+			clearEditorControl(CONTROL_FLOOD_CLEAR);
 
 			floodFill(0);
 		}
@@ -419,22 +578,23 @@ static void logic(void)
 	{
 		cameraTimer = 3;
 
-		if (app.keyboard[SDL_SCANCODE_W])
+		/* movimento camera con i controlli configurati (mapping dedicato editor) */
+		if (isEditorControl(CONTROL_UP))
 		{
 			world.camera.y -= TILE_SIZE;
 		}
 
-		if (app.keyboard[SDL_SCANCODE_S])
+		if (isEditorControl(CONTROL_DOWN))
 		{
 			world.camera.y += TILE_SIZE;
 		}
 
-		if (app.keyboard[SDL_SCANCODE_A])
+		if (isEditorControl(CONTROL_LEFT))
 		{
 			world.camera.x -= TILE_SIZE;
 		}
 
-		if (app.keyboard[SDL_SCANCODE_D])
+		if (isEditorControl(CONTROL_RIGHT))
 		{
 			world.camera.x += TILE_SIZE;
 		}
@@ -442,6 +602,416 @@ static void logic(void)
 		/* use 64, so things don't look wonky on the right-hand side */
 		world.camera.x = MIN(MAX(world.camera.x, -(TILE_SIZE * 4)), (MAP_WIDTH * TILE_SIZE) - SCREEN_WIDTH + ((TILE_SIZE * 4) - 64));
 		world.camera.y = MIN(MAX(world.camera.y, -(TILE_SIZE * 4)), (MAP_HEIGHT * TILE_SIZE) - SCREEN_HEIGHT + ((TILE_SIZE * 4) - 64));
+	}
+}
+
+/*
+ * Mapping tasti dedicato del map editor: indipendente dalla config di gioco
+ * (app.config.keyControls) e persistente su file proprio (editorControls.json
+ * nella saveDir), cosi l'utente puo personalizzare i tasti dell'editor senza
+ * toccare quelli del gioco e li ritrova alla sessione successiva.
+ */
+
+/* controlli editabili nel menù dell'editor (JUMP escluso: inutilizzato) */
+static const int menuControls[] = {CONTROL_LEFT, CONTROL_RIGHT, CONTROL_UP, CONTROL_DOWN, CONTROL_FIRE, CONTROL_USE, CONTROL_MAP, CONTROL_PAUSE, CONTROL_MODE_TILE, CONTROL_MODE_ENT, CONTROL_MODE_PICK, CONTROL_TOGGLE_LIGHTS, CONTROL_FLOOD_FILL, CONTROL_FLOOD_CLEAR};
+#define MENU_CONTROLS_COUNT ((int)(sizeof(menuControls) / sizeof(menuControls[0])))
+
+static int getControlValue(cJSON *controls, const char *name, int fallback)
+{
+	cJSON *item;
+
+	item = cJSON_GetObjectItem(controls, name);
+
+	if (item == NULL)
+	{
+		return fallback;
+	}
+
+	return item->valueint;
+}
+
+static void loadEditorControls(void)
+{
+	char filename[MAX_PATH_LENGTH];
+	cJSON *root, *controls;
+	char *json;
+	int i;
+
+	/* default: stessa mappa del gioco (gia caricata in app.config) */
+	for (i = 0 ; i < CONTROL_MAX ; i++)
+	{
+		editorKeyControls[i] = app.config.keyControls[i];
+		editorJoypadControls[i] = app.config.joypadControls[i];
+	}
+
+	/* i 3 controlli dedicati dell'editor non esistono nella config di gioco:
+	 * default F1/F2/F3 senza joypad */
+	editorKeyControls[CONTROL_MODE_TILE] = SDL_SCANCODE_1;
+	editorKeyControls[CONTROL_MODE_ENT] = SDL_SCANCODE_2;
+	editorKeyControls[CONTROL_MODE_PICK] = SDL_SCANCODE_3;
+	editorKeyControls[CONTROL_TOGGLE_LIGHTS] = SDL_SCANCODE_F1;
+	editorKeyControls[CONTROL_FLOOD_FILL] = SDL_SCANCODE_F2;
+	editorKeyControls[CONTROL_FLOOD_CLEAR] = SDL_SCANCODE_F3;
+	editorJoypadControls[CONTROL_MODE_TILE] = -1;
+	editorJoypadControls[CONTROL_MODE_ENT] = -1;
+	editorJoypadControls[CONTROL_MODE_PICK] = -1;
+	editorJoypadControls[CONTROL_TOGGLE_LIGHTS] = -1;
+	editorJoypadControls[CONTROL_FLOOD_FILL] = -1;
+	editorJoypadControls[CONTROL_FLOOD_CLEAR] = -1;
+
+	sprintf(filename, "%s/editorControls.json", app.saveDir);
+
+	if (!fileExists(filename))
+	{
+		return;
+	}
+
+	json = readFile(filename);
+
+	root = cJSON_Parse(json);
+
+	if (root != NULL)
+	{
+		controls = cJSON_GetObjectItem(root, "keyControls");
+
+		if (controls != NULL)
+		{
+			editorKeyControls[CONTROL_LEFT] = getControlValue(controls, "left", editorKeyControls[CONTROL_LEFT]);
+			editorKeyControls[CONTROL_RIGHT] = getControlValue(controls, "right", editorKeyControls[CONTROL_RIGHT]);
+			editorKeyControls[CONTROL_UP] = getControlValue(controls, "up", editorKeyControls[CONTROL_UP]);
+			editorKeyControls[CONTROL_DOWN] = getControlValue(controls, "down", editorKeyControls[CONTROL_DOWN]);
+			editorKeyControls[CONTROL_JUMP] = getControlValue(controls, "jump", editorKeyControls[CONTROL_JUMP]);
+			editorKeyControls[CONTROL_FIRE] = getControlValue(controls, "fire", editorKeyControls[CONTROL_FIRE]);
+			editorKeyControls[CONTROL_USE] = getControlValue(controls, "use", editorKeyControls[CONTROL_USE]);
+			editorKeyControls[CONTROL_MAP] = getControlValue(controls, "map", editorKeyControls[CONTROL_MAP]);
+			editorKeyControls[CONTROL_PAUSE] = getControlValue(controls, "pause", editorKeyControls[CONTROL_PAUSE]);
+			editorKeyControls[CONTROL_MODE_TILE] = getControlValue(controls, "modeTile", SDL_SCANCODE_1);
+			editorKeyControls[CONTROL_MODE_ENT] = getControlValue(controls, "modeEnt", SDL_SCANCODE_2);
+			editorKeyControls[CONTROL_MODE_PICK] = getControlValue(controls, "modePick", SDL_SCANCODE_3);
+			editorKeyControls[CONTROL_TOGGLE_LIGHTS] = getControlValue(controls, "toggleLights", SDL_SCANCODE_F1);
+			editorKeyControls[CONTROL_FLOOD_FILL] = getControlValue(controls, "floodFill", SDL_SCANCODE_F2);
+			editorKeyControls[CONTROL_FLOOD_CLEAR] = getControlValue(controls, "floodClear", SDL_SCANCODE_F3);
+		}
+
+		controls = cJSON_GetObjectItem(root, "joypadControls");
+
+		if (controls != NULL)
+		{
+			editorJoypadControls[CONTROL_LEFT] = getControlValue(controls, "left", editorJoypadControls[CONTROL_LEFT]);
+			editorJoypadControls[CONTROL_RIGHT] = getControlValue(controls, "right", editorJoypadControls[CONTROL_RIGHT]);
+			editorJoypadControls[CONTROL_UP] = getControlValue(controls, "up", editorJoypadControls[CONTROL_UP]);
+			editorJoypadControls[CONTROL_DOWN] = getControlValue(controls, "down", editorJoypadControls[CONTROL_DOWN]);
+			editorJoypadControls[CONTROL_JUMP] = getControlValue(controls, "jump", editorJoypadControls[CONTROL_JUMP]);
+			editorJoypadControls[CONTROL_FIRE] = getControlValue(controls, "fire", editorJoypadControls[CONTROL_FIRE]);
+			editorJoypadControls[CONTROL_USE] = getControlValue(controls, "use", editorJoypadControls[CONTROL_USE]);
+			editorJoypadControls[CONTROL_MAP] = getControlValue(controls, "map", editorJoypadControls[CONTROL_MAP]);
+			editorJoypadControls[CONTROL_PAUSE] = getControlValue(controls, "pause", editorJoypadControls[CONTROL_PAUSE]);
+			editorJoypadControls[CONTROL_MODE_TILE] = getControlValue(controls, "modeTile", -1);
+			editorJoypadControls[CONTROL_MODE_ENT] = getControlValue(controls, "modeEnt", -1);
+			editorJoypadControls[CONTROL_MODE_PICK] = getControlValue(controls, "modePick", -1);
+			editorJoypadControls[CONTROL_TOGGLE_LIGHTS] = getControlValue(controls, "toggleLights", -1);
+			editorJoypadControls[CONTROL_FLOOD_FILL] = getControlValue(controls, "floodFill", -1);
+			editorJoypadControls[CONTROL_FLOOD_CLEAR] = getControlValue(controls, "floodClear", -1);
+		}
+
+		cJSON_Delete(root);
+	}
+
+	free(json);
+}
+
+static void saveEditorControls(void)
+{
+	char filename[MAX_PATH_LENGTH], *out;
+	cJSON *root, *controlsJSON;
+	/* L'ordine DEVE corrispondere all'enum dei controlli (defs.h):
+	 * 9=TOGGLE_LIGHTS, 10=FLOOD_FILL, 11=FLOOD_CLEAR, 12=MODE_TILE,
+	 * 13=MODE_ENT, 14=MODE_PICK. Un disallineamento qui incrocia i valori
+	 * tra modalita e luci/riempimenti nel file JSON. */
+	static const char *names[CONTROL_MAX] = {"left", "right", "up", "down", "jump", "fire", "use", "map", "pause", "toggleLights", "floodFill", "floodClear", "modeTile", "modeEnt", "modePick"};
+	int i;
+
+	root = cJSON_CreateObject();
+
+	controlsJSON = cJSON_CreateObject();
+
+	for (i = 0 ; i < CONTROL_MAX ; i++)
+	{
+		cJSON_AddNumberToObject(controlsJSON, names[i], editorKeyControls[i]);
+	}
+	cJSON_AddItemToObject(root, "keyControls", controlsJSON);
+
+	controlsJSON = cJSON_CreateObject();
+
+	for (i = 0 ; i < CONTROL_MAX ; i++)
+	{
+		cJSON_AddNumberToObject(controlsJSON, names[i], editorJoypadControls[i]);
+	}
+	cJSON_AddItemToObject(root, "joypadControls", controlsJSON);
+
+	sprintf(filename, "%s/editorControls.json", app.saveDir);
+
+	out = cJSON_Print(root);
+
+	writeFile(filename, out);
+
+	cJSON_Delete(root);
+
+	free(out);
+}
+
+/* equivalente di isControl ma sul mapping dedicato dell'editor */
+static int isEditorControl(int type)
+{
+	int key, btn;
+
+	key = editorKeyControls[type];
+	btn = editorJoypadControls[type];
+
+	if (type == CONTROL_LEFT && app.joypadAxis[JOYPAD_AXIS_X] < -app.config.deadzone)
+	{
+		return 1;
+	}
+
+	if (type == CONTROL_RIGHT && app.joypadAxis[JOYPAD_AXIS_X] > app.config.deadzone)
+	{
+		return 1;
+	}
+
+	if (type == CONTROL_UP && app.joypadAxis[JOYPAD_AXIS_Y] < -app.config.deadzone)
+	{
+		return 1;
+	}
+
+	if (type == CONTROL_DOWN && app.joypadAxis[JOYPAD_AXIS_Y] > app.config.deadzone)
+	{
+		return 1;
+	}
+
+	if (key != 0 && key < MAX_KEYBOARD_KEYS && app.keyboard[key])
+	{
+		return 1;
+	}
+
+	if (btn != -1 && btn < SDL_CONTROLLER_BUTTON_MAX && app.joypadButton[btn])
+	{
+		return 1;
+	}
+
+	return 0;
+}
+
+static void clearEditorControl(int type)
+{
+	int key, btn;
+
+	key = editorKeyControls[type];
+	btn = editorJoypadControls[type];
+
+	if (key != 0 && key < MAX_KEYBOARD_KEYS)
+	{
+		app.keyboard[key] = 0;
+	}
+
+	if (btn != -1 && btn < SDL_CONTROLLER_BUTTON_MAX)
+	{
+		app.joypadButton[btn] = 0;
+	}
+
+	if (type == CONTROL_LEFT || type == CONTROL_RIGHT)
+	{
+		app.joypadAxis[JOYPAD_AXIS_X] = 0;
+	}
+
+	if (type == CONTROL_UP || type == CONTROL_DOWN)
+	{
+		app.joypadAxis[JOYPAD_AXIS_Y] = 0;
+	}
+}
+
+static void openControlsMenu(void)
+{
+	showControlsMenu = 1;
+	controlsMenuSelected = 0;
+	controlsMenuAwaiting = 0;
+
+	/* azzera i latch di input per non captare tasti premuti prima */
+	app.lastKeyPressed = -1;
+	app.lastButtonPressed = -1;
+}
+
+static void closeControlsMenu(void)
+{
+	/* salva il mapping dedicato alla chiusura del menù */
+	saveEditorControls();
+
+	showControlsMenu = 0;
+	controlsMenuAwaiting = 0;
+}
+
+static void doControlsMenuLogic(void)
+{
+	if (controlsMenuAwaiting)
+	{
+		if (app.lastKeyPressed != -1)
+		{
+			editorKeyControls[menuControls[controlsMenuSelected]] = app.lastKeyPressed;
+
+			app.keyboard[app.lastKeyPressed] = 0;
+			app.lastKeyPressed = -1;
+
+			controlsMenuAwaiting = 0;
+		}
+
+		if (app.lastButtonPressed != -1)
+		{
+			editorJoypadControls[menuControls[controlsMenuSelected]] = app.lastButtonPressed;
+
+			app.joypadButton[app.lastButtonPressed] = 0;
+			app.lastButtonPressed = -1;
+
+			controlsMenuAwaiting = 0;
+		}
+
+		return;
+	}
+
+	if (app.keyboard[SDL_SCANCODE_UP] || isEditorControl(CONTROL_UP))
+	{
+		clearEditorControl(CONTROL_UP);
+
+		app.keyboard[SDL_SCANCODE_UP] = 0;
+
+		controlsMenuSelected = (controlsMenuSelected + MENU_CONTROLS_COUNT - 1) % MENU_CONTROLS_COUNT;
+	}
+
+	if (app.keyboard[SDL_SCANCODE_DOWN] || isEditorControl(CONTROL_DOWN))
+	{
+		clearEditorControl(CONTROL_DOWN);
+
+		app.keyboard[SDL_SCANCODE_DOWN] = 0;
+
+		controlsMenuSelected = (controlsMenuSelected + 1) % MENU_CONTROLS_COUNT;
+	}
+
+	/* conferma con RETURN (SPACE apre/chiude il menù, quindi non è conferma) */
+	if (app.keyboard[SDL_SCANCODE_RETURN] || isEditorControl(CONTROL_USE) || isEditorControl(CONTROL_FIRE))
+	{
+		clearEditorControl(CONTROL_USE);
+		clearEditorControl(CONTROL_FIRE);
+
+		app.keyboard[SDL_SCANCODE_RETURN] = 0;
+
+		/* il tasto di conferma non deve essere catturato come nuovo mapping */
+		app.lastKeyPressed = -1;
+		app.lastButtonPressed = -1;
+
+		controlsMenuAwaiting = 1;
+	}
+
+	if (app.keyboard[SDL_SCANCODE_BACKSPACE])
+	{
+		app.keyboard[SDL_SCANCODE_BACKSPACE] = 0;
+
+		editorKeyControls[menuControls[controlsMenuSelected]] = 0;
+		editorJoypadControls[menuControls[controlsMenuSelected]] = -1;
+	}
+
+	if (app.keyboard[SDL_SCANCODE_ESCAPE])
+	{
+		app.keyboard[SDL_SCANCODE_ESCAPE] = 0;
+
+		closeControlsMenu();
+	}
+}
+
+static void drawControlsMenu(void)
+{
+	static const char *labels[MENU_CONTROLS_COUNT] = {"Camera left", "Camera right", "Camera up", "Camera down", "Stage prec.", "Salva", "Stage succ.", "Salva ed esci", "Modalita tile", "Modalita entita", "Modalita pick", "Toggle lights", "Flood fill", "Flood clear"};
+	int i, y;
+
+	drawText(SCREEN_WIDTH / 2, 25, 96, TEXT_CENTER, app.colors.white, "MAP EDITOR CONTROLS");
+
+	/* Layout: 14 voci con font 24 e passo 36 per evitare la sovrapposizione
+	 * con il footer (ultima riga a y = 110 + 13*36 = 578, footer a 645). */
+	y = 110;
+
+	for (i = 0 ; i < MENU_CONTROLS_COUNT ; i++)
+	{
+		char keyName[32], pad[32];
+
+		if (editorKeyControls[menuControls[i]] != 0 && editorKeyControls[menuControls[i]] < MAX_KEYBOARD_KEYS)
+		{
+			strncpy(keyName, SDL_GetScancodeName(editorKeyControls[menuControls[i]]), sizeof(keyName) - 1);
+			keyName[sizeof(keyName) - 1] = '\0';
+		}
+		else
+		{
+			strcpy(keyName, "-");
+		}
+
+		if (editorJoypadControls[menuControls[i]] != -1)
+		{
+			sprintf(pad, "Btn %d", editorJoypadControls[menuControls[i]]);
+		}
+		else
+		{
+			strcpy(pad, "");
+		}
+
+		if (i == controlsMenuSelected)
+		{
+			drawText(SCREEN_WIDTH / 2 - 320, y, 24, TEXT_LEFT, app.colors.yellow, ">");
+			drawText(SCREEN_WIDTH / 2 - 270, y, 24, TEXT_LEFT, app.colors.yellow, "%s", labels[i]);
+			drawText(SCREEN_WIDTH / 2 + 80, y, 24, TEXT_LEFT, app.colors.yellow, "%s", keyName);
+			drawText(SCREEN_WIDTH / 2 + 280, y, 24, TEXT_LEFT, app.colors.yellow, "%s", pad);
+		}
+		else
+		{
+			drawText(SCREEN_WIDTH / 2 - 270, y, 24, TEXT_LEFT, app.colors.white, "%s", labels[i]);
+			drawText(SCREEN_WIDTH / 2 + 80, y, 24, TEXT_LEFT, app.colors.white, "%s", keyName);
+			drawText(SCREEN_WIDTH / 2 + 280, y, 24, TEXT_LEFT, app.colors.white, "%s", pad);
+		}
+
+		y += 36;
+	}
+
+	if (!controlsMenuAwaiting)
+	{
+		drawText(SCREEN_WIDTH / 2, SCREEN_HEIGHT - 75, 32, TEXT_CENTER, app.colors.yellow, "[Return] Change :: [Backspace] Clear :: [SPACE/ESC] Back (salva)");
+	}
+	else
+	{
+		drawText(SCREEN_WIDTH / 2, SCREEN_HEIGHT - 75, 32, TEXT_CENTER, app.colors.yellow, "Press key or joypad button to use");
+	}
+}
+
+static void logic(void)
+{
+	/* SPACE: apri/chiudi il menù di rimappatura tasti dell'editor.
+	 * Il tasto viene azzerato subito cosi la stessa pressione non viene
+	 * consumata come conferma dentro il menù (la conferma e solo RETURN). */
+	if (app.keyboard[SDL_SCANCODE_SPACE])
+	{
+		app.keyboard[SDL_SCANCODE_SPACE] = 0;
+
+		if (showControlsMenu)
+		{
+			closeControlsMenu();
+		}
+		else
+		{
+			openControlsMenu();
+		}
+	}
+
+	if (showControlsMenu)
+	{
+		doControlsMenuLogic();
+	}
+	else
+	{
+		doEditorLogic();
 	}
 }
 
@@ -597,6 +1167,62 @@ static void drawInfo(void)
 	drawText(610, 0, 32, TEXT_LEFT, app.colors.white, "Key: %d (%d)", keys, keyDoors);
 
 	drawText(810, 0, 32, TEXT_LEFT, app.colors.white, "Remote: %d (%d)", remotes, remoteDoors);
+
+	if (showControls)
+	{
+		drawControls();
+	}
+}
+
+/* barra in basso con i controlli: senza questa non si capiva come si usa l'editor.
+ * Il testo e' su piu righe con font 20 perche le stringhe lunghe venivano
+ * tagliate ai bordi dello schermo (1280px) con font 24. */
+static void drawControls(void)
+{
+	const char *modeName;
+
+	switch (mode)
+	{
+		case MODE_TILE:
+			modeName = "TILE";
+			break;
+
+		case MODE_ENT:
+			modeName = "ENTITY";
+			break;
+
+		default:
+			modeName = "PICK/MOVE";
+			break;
+	}
+
+	drawRect(0, SCREEN_HEIGHT - 84, SCREEN_WIDTH, 84, 0, 0, 0, 192);
+
+	drawText(10, SCREEN_HEIGHT - 84, 20, TEXT_LEFT, app.colors.white, "Modalita: %s  (%s=tile %s=entita %s=sposta)", modeName,
+		controlKeyName(CONTROL_MODE_TILE), controlKeyName(CONTROL_MODE_ENT), controlKeyName(CONTROL_MODE_PICK));
+
+	if (mode == MODE_TILE)
+	{
+		drawText(10, SCREEN_HEIGHT - 56, 20, TEXT_LEFT, app.colors.white, "Tile: %d  (rotellina=cambia, SX=piazza, DX=cancella)", tile);
+		drawText(10, SCREEN_HEIGHT - 28, 20, TEXT_LEFT, app.colors.white, "%s/%s=riempi zona", controlKeyName(CONTROL_FLOOD_FILL), controlKeyName(CONTROL_FLOOD_CLEAR));
+	}
+	else if (mode == MODE_ENT)
+	{
+		drawText(10, SCREEN_HEIGHT - 56, 20, TEXT_LEFT, app.colors.white, "Entita: %s  (rotellina=cambia, SX=crea, DX=elimina)", entity->typeName);
+	}
+	else
+	{
+		drawText(10, SCREEN_HEIGHT - 56, 20, TEXT_LEFT, app.colors.white, "SX=prendi/posa, DX=inverti");
+		drawText(10, SCREEN_HEIGHT - 28, 20, TEXT_LEFT, app.colors.white, "endpoint porte/piattaforme trascinabili");
+	}
+
+	/* i nomi dei tasti vengono dalla configurazione salvata dall'utente:
+	 * cosi su Anbernic (pochi tasti) si vedono i tasti realmente usati */
+	drawText(660, SCREEN_HEIGHT - 84, 20, TEXT_LEFT, app.colors.white, "%s=camera  %s=salva  %s/%s=stage prec/succ",
+		controlKeyName(CONTROL_UP), controlKeyName(CONTROL_USE), controlKeyName(CONTROL_FIRE), controlKeyName(CONTROL_MAP));
+	drawText(660, SCREEN_HEIGHT - 56, 20, TEXT_LEFT, app.colors.white, "%s/%s/%s=tile/ent/pick  %s=luci",
+		controlKeyName(CONTROL_MODE_TILE), controlKeyName(CONTROL_MODE_ENT), controlKeyName(CONTROL_MODE_PICK), controlKeyName(CONTROL_TOGGLE_LIGHTS));
+	drawText(660, SCREEN_HEIGHT - 28, 20, TEXT_LEFT, app.colors.white, "TAB=nascondi aiuti  %s=salva ed esci", controlKeyName(CONTROL_PAUSE));
 }
 
 static void drawLights(void)
@@ -619,6 +1245,13 @@ static void drawLights(void)
 
 static void draw(void)
 {
+	if (showControlsMenu)
+	{
+		drawControlsMenu();
+
+		return;
+	}
+
 	drawEntities(1);
 	drawMap(1);
 
@@ -664,7 +1297,7 @@ static void loadTiles(void)
 	int i;
 	char filename[MAX_FILENAME_LENGTH];
 
-	for (i = 1 ; i <= MAX_TILES ; i++)
+	for (i = 1 ; i < MAX_TILES ; i++)
 	{
 		sprintf(filename, "gfx/tiles/%d.png", i);
 
@@ -706,6 +1339,12 @@ static void tryLoadStage(int n)
 	if (stage == NULL)
 	{
 		stage = malloc(sizeof(Stage));
+
+		if (stage == NULL)
+		{
+			return;
+		}
+
 		memset(stage, 0, sizeof(Stage));
 		world.stagesHead.next = stage;
 
@@ -788,6 +1427,10 @@ int main(int argc, char *argv[])
 	SDL_ShowCursor(1);
 
 	initGameSystem();
+
+	/* il mapping tasti del map editor e' indipendente da quello di gioco:
+	 * viene caricato dal suo file (o default) e salvato alla chiusura del menù */
+	loadEditorControls();
 
 	loadAllStages();
 

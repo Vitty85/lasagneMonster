@@ -26,7 +26,14 @@ void initSDL(void)
 {
 	int rendererFlags, windowFlags;
 
-	rendererFlags = SDL_RENDERER_ACCELERATED;
+	/*
+	 * SDL_RENDERER_TARGETTEXTURE e' necessario per un rendering
+	 * efficiente verso texture target (backBuffer e lightMap): senza
+	 * questa flag alcuni driver (in particolare KMSDRM/EGL su SoC ARM
+	 * come le Anbernic) usano un percorso lento o cadono nel rendering
+	 * software, rallentando ogni frame.
+	 */
+	rendererFlags = SDL_RENDERER_ACCELERATED | SDL_RENDERER_TARGETTEXTURE;
 
 	windowFlags = 0;
 
@@ -61,6 +68,39 @@ void initSDL(void)
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
 
 	app.renderer = SDL_CreateRenderer(app.window, -1, rendererFlags);
+
+	/*
+	 * Fallback software: su alcune schede ARM il driver accelerato puo'
+	 * non essere disponibile o non supportare i render target. Senza
+	 * fallback app.renderer resterebbe NULL e il gioco non disegnerebbe
+	 * nulla (o crasherebbe).
+	 */
+	if (app.renderer == NULL)
+	{
+		SDL_LogMessage(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_WARN,
+			"Accelerated renderer unavailable (%s), falling back to software", SDL_GetError());
+
+		app.renderer = SDL_CreateRenderer(app.window, -1, SDL_RENDERER_SOFTWARE | SDL_RENDERER_TARGETTEXTURE);
+	}
+
+	if (app.renderer != NULL)
+	{
+		/* Diagnostica: nome e flag del renderer effettivo, utili per
+		 * capire perche' una schermata va lenta su un dispositivo. */
+		SDL_RendererInfo info;
+
+		if (SDL_GetRendererInfo(app.renderer, &info) == 0)
+		{
+			SDL_LogMessage(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_INFO,
+				"Renderer: %s (flags=0x%X, maxTextureSize=%dx%d)",
+				info.name, info.flags, info.max_texture_width, info.max_texture_height);
+		}
+	}
+	else
+	{
+		printf("Couldn't create renderer: %s\n", SDL_GetError());
+		exit(1);
+	}
 
 	IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
 

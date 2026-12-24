@@ -33,7 +33,7 @@ extern Widget *getWidget(const char *name, const char *groupName);
 extern void initOptions(void (*done)(void));
 extern void initStage(int stageId, int wipeType);
 extern void loadAllStages(void);
-extern void loadGame(void);
+extern void loadGame(int slot);
 extern void loadMusic(char *filename);
 extern void loadStage(const char *filename);
 extern void playMusic(int loop);

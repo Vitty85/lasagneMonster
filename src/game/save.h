@@ -24,6 +24,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 extern char *compressData(const char *src, unsigned long *eLength, unsigned long *compressedLen);
 extern char *getLookupName(char *prefix, long num);
 extern int writeFile(const char *filename, const char *data);
+extern int fileExists(const char *filename);
+extern int deleteFile(char *path);
+
+extern void saveGame(int slot);
+extern int saveSlotExists(int slot);
+extern void deleteSaveSlot(int slot);
 
 extern App app;
 extern Entity *self;

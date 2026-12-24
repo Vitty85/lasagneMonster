@@ -30,6 +30,7 @@ extern void destroyEntities(void);
 extern void destroyGame(void);
 extern void destroyParticles(void);
 extern void destroyQuadtree(void);
+extern void clearQuadtree(void);
 extern void doCamera(void);
 extern void doEntities(void);
 extern void doHud(void);

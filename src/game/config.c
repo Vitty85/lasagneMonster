@@ -49,6 +49,18 @@ static void loadConfigFile(const char *filename)
 
 	app.config.soundVolume = cJSON_GetObjectItem(root, "soundVolume")->valueint;
 	app.config.musicVolume = cJSON_GetObjectItem(root, "musicVolume")->valueint;
+
+	/* I volumi sono in scala 0-100 (passi di 10 nel menu): clamp difensivo
+	 * per eventuali config salvate da versioni precedenti (scala 0-128). */
+	if (app.config.soundVolume > 100)
+	{
+		app.config.soundVolume = 100;
+	}
+
+	if (app.config.musicVolume > 100)
+	{
+		app.config.musicVolume = 100;
+	}
 	app.config.winWidth = cJSON_GetObjectItem(root, "winWidth")->valueint;
 	app.config.winHeight = cJSON_GetObjectItem(root, "winHeight")->valueint;
 	app.config.fullscreen = cJSON_GetObjectItem(root, "fullscreen")->valueint;

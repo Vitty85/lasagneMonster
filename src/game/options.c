@@ -50,11 +50,22 @@ void initOptions(void (*done)(void))
 
 	w = getWidget("soundVolume", "options");
 	w->action = sound;
-	w->value = app.config.soundVolume / 12.8;
+	// w->value e' un indice nell'array di opzioni: le opzioni vanno da 0
+	// a 100 a passi di 10 (11 voci, indici 0-10). Il valore salvato e'
+	// gia' in scala 0-100, quindi l'indice si ottiene dividendo per 10
+	// con arrotondamento. Il clamp evita valori fuori scala (es. 128 da
+	// config salvati da versioni precedenti).
+	int vol = app.config.soundVolume;
+	if (vol < 0) vol = 0;
+	if (vol > 100) vol = 100;
+	w->value = (vol + 5) / 10;
 
 	w = getWidget("musicVolume", "options");
 	w->action = music;
-	w->value = app.config.musicVolume / 12.8;
+	vol = app.config.musicVolume;
+	if (vol < 0) vol = 0;
+	if (vol > 100) vol = 100;
+	w->value = (vol + 5) / 10;
 
 	w = getWidget("windowSize", "options");
 	w->action = windowSize;

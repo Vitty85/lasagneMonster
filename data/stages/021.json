@@ -30,6 +30,16 @@
 			"w":	1,
 			"h":	3
 		}, {
+			"type":	"transferCube",
+			"name":	"",
+			"x":	5280,
+			"y":	1488,
+			"facing":	"FACING_RIGHT",
+			"targetStage":	33,
+			"targetFlag":	"top",
+			"w":	1,
+			"h":	3
+		}, {
 			"type":	"lamp",
 			"name":	"",
 			"x":	4744,

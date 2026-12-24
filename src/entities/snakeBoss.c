@@ -300,7 +300,7 @@ static void touch(Entity *other)
 {
 	Entity *oldSelf;
 
-	if (other == world.player)
+	if (other == world.player && world.player && world.player->damage)
 	{
 		oldSelf = self;
 

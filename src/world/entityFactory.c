@@ -63,6 +63,7 @@ void initEntityFactory(void)
 	addInitFunc("waterBottle", initWaterBottle);
 
 	addInitFunc("snakeBoss", initSnakeBoss);
+	addInitFunc("giantSlimeBoss", initGiantSlimeBoss);
 }
 
 static void addInitFunc(const char *id, void (*init)(Entity *e))
@@ -86,6 +87,10 @@ Entity *spawnEntity(void)
 	memset(e, 0, sizeof(Entity));
 	stage->entityTail->next = e;
 	stage->entityTail = e;
+
+	/* L'entita' entra nella lista della stage: flag O(1) per
+	 * entityInStage() (vedi structs.h). */
+	e->inStage = 1;
 
 	initEntity(e);
 

@@ -27,6 +27,8 @@ static void moveToWorld(Entity *e, float dx, float dy);
 static void moveToEntities(Entity *e, float dx, float dy, Entity **candidates, int background);
 static int canPush(Entity *e, Entity *other);
 static int entityComparator(const void *a, const void *b);
+static int entityInStage(Entity *e);
+static int isAlive(Entity *e);
 
 static Entity deadListHead, *deadListTail;
 
@@ -73,6 +75,18 @@ void doEntities(void)
 		}
 		else
 		{
+			/*
+			 * CRASH FIX (SIGBUS/SIGSEGV dopo l'uccisione di un nemico):
+			 * e->die() spawna pusBalls/monete (spawnEntity -> addToQuadtree)
+			 * e puo' collidere con entita' ancora nel quadtree. Se l'entita'
+			 * morente e' ancora presente nel quadtree, le touch() delle nuove
+			 * entita' possono raggiungerla e, nel ramo EF_DELETE, questa viene
+			 * free()ata: da quel momento e' un puntatore fantasma nel quadtree
+			 * (draw/drawLight/collisioni su memoria deallocata -> SIGBUS su ARM).
+			 * Rimuovendola PRIMA di die() il fantasma non puo' piu' formarsi.
+			 */
+			removeFromQuadtree(e, &world.quadtree);
+
 			if (e->die)
 			{
 				e->die();
@@ -85,6 +99,10 @@ void doEntities(void)
 
 			prev->next = e->next;
 
+			/* L'entita' esce dalla lista della stage: il flag viene
+			 * azzerato perche' entityInStage() e' ora O(1). */
+			e->inStage = 0;
+
 			/* add to dead list */
 			if (!(e->flags & EF_DELETE))
 			{
@@ -94,6 +112,27 @@ void doEntities(void)
 			}
 			else
 			{
+				/* Se l'entita' liberata e' il player, azzera world.player
+				 * per evitare dangling pointer (use-after-free) che
+				 * causerebbero SIGSEGV nelle touch() dei mostri. */
+				if (e == world.player)
+				{
+					world.player = NULL;
+				}
+
+				/*
+				 * CRASH FIX: l'entita' puo' essere ancora presente nel
+				 * quadtree (aggiunta da moveToEntities/dropToFloor o
+				 * riaggiunta durante la push() ricorsiva). Se viene
+				 * free()ata senza rimozione diventa un puntatore
+				 * fantasma: la memoria liberata, riutilizzata dal
+				 * malloc, contiene spazzatura non-NULL sia in drawLight
+				 * che in inStage, quindi la guardia di drawEntityLights
+				 * passa e viene invocato un puntatore spazzatura
+				 * (SIGSEGV in self->drawLight()).
+				 */
+				removeFromQuadtree(e, &world.quadtree);
+
 				if (e->data)
 				{
 					free(e->data);
@@ -108,10 +147,15 @@ void doEntities(void)
 		prev = e;
 	}
 
+	/*
+	 * Seconda passata: spinta dei rider e clip ai confini della
+	 * mappa. Il quadtree contiene ancora tutte le entita' della
+	 * prima passata (a meno di quelle morte durante la push(),
+	 * scartate da isAlive in moveToEntities), quindi le collisioni
+	 * della spinta sono complete come nel codice originale.
+	 */
 	for (e = stage->entityHead.next ; e != NULL ; e = e->next)
 	{
-		removeFromQuadtree(e, &world.quadtree);
-
 		if (e->riding != NULL)
 		{
 			push(e, e->riding->dx, 0);
@@ -121,7 +165,23 @@ void doEntities(void)
 		{
 			clipToMap(e);
 		}
+	}
 
+	/*
+	 * CRASH FIX (SIGSEGV in drawEntityLights): ricostruisci il
+	 * quadtree dalla lista della stage. removeFromQuadtree puo'
+	 * trattenere puntatori fantasma (entita' free()ate) quando il
+	 * flag addedTo e' incoerente o l'entita' e' duplicata in piu'
+	 * nodi: la memoria freeata, riutilizzata dal malloc, contiene
+	 * spazzatura non-NULL e le guardie (drawLight/inStage) passano
+	 * -> SIGSEGV in self->drawLight(). Svuotando il quadtree e
+	 * riaggiungendo solo le entita' vive della lista, i fantasmi
+	 * non possono piu' esistere.
+	 */
+	clearQuadtree();
+
+	for (e = stage->entityHead.next ; e != NULL ; e = e->next)
+	{
 		addToQuadtree(e, &world.quadtree);
 	}
 }
@@ -309,6 +369,17 @@ static void moveToEntities(Entity *e, float dx, float dy, Entity **candidates, i
 
 	for (i = 0, other = candidates[0] ; i < MAX_QT_CANDIDATES && other != NULL ; other = candidates[++i])
 	{
+		/*
+		 * Scarta le entita' non piu' valide: un'entita' morta (alive
+		 * == ALIVE_DEAD) o free()ata ma ancora presente nel quadtree
+		 * (fantasma) non deve piu' collidere ne' bloccare proiettili,
+		 * ne' causare touch() su memoria deallocata.
+		 */
+		if (!isAlive(other))
+		{
+			continue;
+		}
+
 		if (other->background == background && (!(other->flags & EF_NO_COLS)) && collision(e->x, e->y, e->w, e->h, other->x, other->y, other->w, other->h))
 		{
 			if (!(e->flags & EF_NO_ENT_CLIP) && !(other->flags & EF_NO_ENT_CLIP))
@@ -359,7 +430,19 @@ static void moveToEntities(Entity *e, float dx, float dy, Entity **candidates, i
 
 					self = oldSelf;
 
-					addToQuadtree(other, &world.quadtree);
+					/*
+					 * Riaggiungi solo se l'entita' e' ancora viva: la
+					 * push() ricorsiva puo' aver ucciso 'other' (es.
+					 * proiettile che lo distrugge). isAlive() scarta
+					 * anche le entita' free()ate (EF_DELETE) che
+					 * potrebbero essere rimaste nel quadtree: senza
+					 * questa guardia un fantasma verrebbe riaggiunto e
+					 * causerebbe SIGSEGV in draw/drawLight.
+					 */
+					if (isAlive(other))
+					{
+						addToQuadtree(other, &world.quadtree);
+					}
 				}
 
 				if (other->flags & EF_SOLID)
@@ -448,7 +531,22 @@ void dropToFloor(void)
 
 	for (self = stage->entityHead.next ; self != NULL ; self = self->next)
 	{
-		addToQuadtree(self, &world.quadtree);
+		/*
+		 * Rimuovi prima di riaggiungere: addToQuadtree non deduplica,
+		 * quindi senza removeFromQuadtree le entita' verrebbero
+		 * aggiunte piu' volte al quadtree. I duplicati saturano il
+		 * buffer dei candidati (MAX_QT_CANDIDATES) e causano la
+		 * scomparsa casuale di entita' da disegno e collisioni.
+		 */
+		removeFromQuadtree(self, &world.quadtree);
+
+		/* Riaggiungi solo le entita' vive: self->init() puo' ucciderla
+		 * (es. entita' gia' morta o distrutta all'init). Le entita'
+		 * morte non devono finire nel quadtree. */
+		if (self->alive != ALIVE_DEAD)
+		{
+			addToQuadtree(self, &world.quadtree);
+		}
 
 		if (self->init)
 		{
@@ -468,7 +566,12 @@ void dropToFloor(void)
 
 				push(self, 0, 8);
 
-				addToQuadtree(self, &world.quadtree);
+				/* Riaggiungi solo se l'entita' e' ancora viva: le
+				 * entita' morte non devono finire nel quadtree. */
+				if (self->alive != ALIVE_DEAD)
+				{
+					addToQuadtree(self, &world.quadtree);
+				}
 
 				onGround = 0;
 			}
@@ -491,11 +594,23 @@ void drawEntities(int background)
 
 	for (i = 0, self = candidates[0] ; i < MAX_QT_CANDIDATES && self != NULL ; self = candidates[++i])
 	{
-		if (self->background == background && !(self->flags & EF_INVISIBLE))
+		/*
+		 * Difesa contro entita' deallocata: se un'entita' e' stata
+		 * free()ata (EF_DELETE in doEntities) ma e' rimasta nel quadtree,
+		 * self->draw potrebbe essere un puntatore spazzatura non-NULL.
+		 * Verifichiamo che l'entita' sia ancora nella lista della stage.
+		 */
+		if (entityInStage(self) && self->background == background && !(self->flags & EF_INVISIBLE))
 		{
 			app.dev.drawing++;
 
-			self->draw();
+			/* Check difensivo: alcune entita' (es. pusBall) possono
+			 * avere draw == NULL; chiamarlo causerebbe una eccezione
+			 * 0xC0000005 all'indirizzo 0x0. */
+			if (self->draw)
+			{
+				self->draw();
+			}
 		}
 	}
 }
@@ -509,7 +624,14 @@ void drawEntityLights(void)
 
 	for (i = 0, self = candidates[0] ; i < MAX_QT_CANDIDATES && self != NULL ; self = candidates[++i])
 	{
-		if (self->drawLight)
+		/*
+		 * Difesa contro entita' deallocata: se un'entita' e' stata
+		 * free()ata (EF_DELETE in doEntities) ma e' rimasta nel quadtree,
+		 * self->drawLight potrebbe essere un puntatore spazzatura non-NULL.
+		 * isAlive() scarta sia le entita' morte (ALIVE_DEAD) sia quelle
+		 * fuori dalla lista della stage (inStage azzerato alla rimozione).
+		 */
+		if (self->drawLight && isAlive(self))
 		{
 			self->drawLight();
 		}
@@ -576,6 +698,20 @@ void destroyEntities(void)
 			}
 
 			prev->next = e->next;
+
+			e->inStage = 0;
+
+			/* Se l'entita' transient e' il player, azzera world.player */
+			if (e == world.player)
+			{
+				world.player = NULL;
+			}
+
+			/* CRASH FIX: rimuovi dal quadtree prima di free(): un'
+			 * entita' transient freeata resterebbe nel quadtree come
+			 * puntatore fantasma (SIGSEGV in draw/drawLight). */
+			removeFromQuadtree(e, &world.quadtree);
+
 			free(e);
 			e = prev;
 		}
@@ -587,11 +723,67 @@ void destroyEntities(void)
 	{
 		e = deadListHead.next;
 		deadListHead.next = e->next;
+
+		e->inStage = 0;
+
+		/* Se l'entita' nella dead list e' il player, azzera world.player */
+		if (e == world.player)
+		{
+			world.player = NULL;
+		}
+
+		/* CRASH FIX: rimuovi dal quadtree prima di free() per evitare
+		 * puntatori fantasma (SIGSEGV in draw/drawLight). */
+		removeFromQuadtree(e, &world.quadtree);
+
 		free(e->data);
 		free(e);
 	}
 
 	deadListTail = &deadListHead;
+}
+
+/*
+ * Verifica che l'entita' sia ancora viva e presente nella lista della
+ * stage. Scarta sia le entita' morte (alive == ALIVE_DEAD) sia quelle
+ * free()ate (EF_DELETE) che potrebbero essere rimaste nel quadtree.
+ */
+static int isAlive(Entity *e)
+{
+	if (e == NULL)
+	{
+		return 0;
+	}
+
+	if (e->alive == ALIVE_DEAD)
+	{
+		return 0;
+	}
+
+	return entityInStage(e);
+}
+
+/*
+ * Verifica che l'entita' sia ancora presente nella lista della stage.
+ * Serve a scartare entita' free()ate (EF_DELETE) che potrebbero essere
+ * rimaste nel quadtree e causare crash su draw/drawLight.
+ *
+ * PERFORMANCE: la versione precedente scansionava l'intera lista delle
+ * entita' (O(n)) e veniva chiamata per ogni candidato in drawEntities,
+ * drawEntityLights e moveToEntities: con N entita' e C candidati il
+ * costo era O(N*C) PER FRAME, una delle cause del rallentamento su
+ * dispositivi lenti. Ora il flag Entity::inStage viene mantenuto da
+ * spawnEntity (impostato) e da doEntities/destroyEntities/mapEditor
+ * (azzerato alla rimozione dalla lista), rendendo il test O(1).
+ */
+static int entityInStage(Entity *e)
+{
+	if (e == NULL)
+	{
+		return 0;
+	}
+
+	return e->inStage;
 }
 
 static int entityComparator(const void *a, const void *b)

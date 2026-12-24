@@ -38,14 +38,25 @@ void initGraphics(void)
 	initColor(&app.colors.darkGrey, 128, 128, 128);
 
 	app.backBuffer = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, SCREEN_WIDTH, SCREEN_HEIGHT);
-	app.lightMap = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, 256, 144);
+	/*
+	 * La lightMap deve essere alla stessa risoluzione dello schermo:
+	 * con 256x144 le luci (coordinate schermo fino a 1280x720) venivano
+	 * riscalate e non coprivano l'area, lasciando lo schermo in ombra.
+	 */
+	app.lightMap = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, SCREEN_WIDTH, SCREEN_HEIGHT);
 
 	SDL_SetTextureBlendMode(app.lightMap, SDL_BLENDMODE_MOD);
 }
 
 void prepareScene(void)
 {
-	SDL_SetRenderDrawColor(app.renderer, 16, 16, 16, 255);
+	/*
+	 * Colore base della lightMap: con SDL_BLENDMODE_MOD moltiplica i
+	 * colori del backBuffer, quindi (16,16,16) scuriva tutto a ~6%.
+	 * Usiamo (64,64,64) come ombra minima: le luci (disegnate con
+	 * BLENDMODE_ADD sopra) schiariscono solo dove serve.
+	 */
+	SDL_SetRenderDrawColor(app.renderer, 96, 96, 96, 255);
 	SDL_SetRenderTarget(app.renderer, app.lightMap);
 	SDL_RenderClear(app.renderer);
 

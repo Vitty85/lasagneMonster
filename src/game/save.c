@@ -19,19 +19,28 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "save.h"
+#include <time.h>
 
 static void saveGameData(cJSON *root);
 static void saveStages(cJSON *root);
 static void saveMap(Stage *s, cJSON *root);
 static void saveEntities(Stage *s, cJSON *root);
 static void saveStats(cJSON *root);
+static void saveMeta(cJSON *root);
 
-void saveGame(void)
+void saveGame(int slot)
 {
 	char filename[MAX_PATH_LENGTH], *out;
 	cJSON *root;
 
-	sprintf(filename, "%s/%s", app.saveDir, SAVE_FILENAME);
+	if (slot < 1 || slot > SAVE_SLOT_COUNT)
+	{
+		slot = 1;
+	}
+
+	game.currentSlot = slot;
+
+	sprintf(filename, "%s/" SAVE_FILENAME_FMT, app.saveDir, slot);
 
 	SDL_LogMessage(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_INFO, "Saving game '%s' ...", filename);
 
@@ -43,13 +52,46 @@ void saveGame(void)
 
 	saveStats(root);
 
-	out = cJSON_Print(root);
+	saveMeta(root);
 
-	writeFile(filename, out);
+	if (!writeFile(filename, out = cJSON_Print(root)))
+	{
+		SDL_LogMessage(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_CRITICAL, "Failed to save game '%s'", filename);
+	}
 
 	cJSON_Delete(root);
 
 	free(out);
+}
+
+/* Restituisce 1 se il salvataggio nello slot esiste */
+int saveSlotExists(int slot)
+{
+	char filename[MAX_PATH_LENGTH];
+
+	if (slot < 1 || slot > SAVE_SLOT_COUNT)
+	{
+		return 0;
+	}
+
+	sprintf(filename, "%s/" SAVE_FILENAME_FMT, app.saveDir, slot);
+
+	return fileExists(filename);
+}
+
+/* Cancella il salvataggio nello slot */
+void deleteSaveSlot(int slot)
+{
+	char filename[MAX_PATH_LENGTH];
+
+	if (slot < 1 || slot > SAVE_SLOT_COUNT)
+	{
+		return;
+	}
+
+	sprintf(filename, "%s/" SAVE_FILENAME_FMT, app.saveDir, slot);
+
+	deleteFile(filename);
 }
 
 static void saveGameData(cJSON *root)
@@ -128,22 +170,31 @@ static void saveEntities(Stage *s, cJSON *root)
 static void saveMap(Stage *s, cJSON *root)
 {
 	int x, y;
-	unsigned long dLen, eLen, cLen;
-	FILE *fp;
+	size_t dLen;
+	unsigned long eLen, cLen;
 	char *buff, *cData;
 	cJSON *mapJSON;
 
-	fp = open_memstream(&buff, &dLen);
+	/* Nota: non usiamo open_memstream (non esiste su mingw-w64 e il fallback
+	 * a tmpfile() non popola il buffer, causando un crash in compressData).
+	 * Serializziamo la mappa direttamente in un buffer allocato: ogni tile
+	 * occupa al massimo 11 caratteri (es. "-2147483648 "). */
+	buff = malloc((MAP_WIDTH * MAP_HEIGHT * 12) + 1);
+
+	if (buff == NULL)
+	{
+		return;
+	}
+
+	dLen = 0;
 
 	for (y = 0 ; y < MAP_HEIGHT ; y++)
 	{
 		for (x = 0 ; x < MAP_WIDTH ; x++)
 		{
-			fprintf(fp, "%d ", s->map[x][y]);
+			dLen += (size_t) sprintf(buff + dLen, "%d ", s->map[x][y]);
 		}
 	}
-
-	fclose(fp);
 
 	cData = compressData(buff, &eLen, &cLen);
 
@@ -179,6 +230,20 @@ static void saveStats(cJSON *root)
 	}
 
 	cJSON_AddItemToObject(root, "stats", statsJSON);
+}
+
+/* Metadata dello slot: stage corrente, tempo di gioco e timestamp unix */
+static void saveMeta(cJSON *root)
+{
+	cJSON *metaJSON;
+
+	metaJSON = cJSON_CreateObject();
+
+	cJSON_AddNumberToObject(metaJSON, "stageId", game.stageId);
+	cJSON_AddNumberToObject(metaJSON, "time", game.time);
+	cJSON_AddNumberToObject(metaJSON, "timestamp", (long)time(NULL));
+
+	cJSON_AddItemToObject(root, "meta", metaJSON);
 }
 
 /* used by map editor */

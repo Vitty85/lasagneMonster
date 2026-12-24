@@ -33,7 +33,7 @@ extern void drawWidgets(const char *groupName);
 extern Widget *getWidget(const char *name, const char *groupName);
 extern void initStage(int stageId, int wipeType);
 extern void initWipe(int type);
-extern void loadGame(void);
+extern void loadGame(int slot);
 extern void removeFromDeadlist(Entity *candidate);
 extern void showWidgets(const char *groupName, int visible);
 

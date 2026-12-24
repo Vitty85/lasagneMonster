@@ -22,10 +22,14 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../json/cJSON.h"
 
 extern const char *getFileLocation(const char *filename);
+extern unsigned long lookup(const char *name);
 extern void destroyGame(void);
 extern void initGame(void);
 extern void loadStageData(cJSON *root);
 extern char *readFile(const char *filename);
+extern int fileExists(const char *filename);
+extern int writeFile(const char *filename, const char *data);
+extern void migrateLegacySave(void);
 
 extern App app;
 extern Game game;

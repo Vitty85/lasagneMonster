@@ -30,7 +30,10 @@ void initPusBall(Entity *e)
 	e->touch = touch;
 	e->flags = EF_TRANSIENT+EF_DELETE;
 
-	e->drawLight = NULL;
+	/* Non azzerare draw/drawLight: il draw di default di initEntity usa
+	 * atlasImage, che viene impostata da throwPusBalls() (effects.c) con
+	 * una delle texture pusBall valide. L'azzerazione precedente causava
+	 * un crash perche' drawEntities() chiamava self->draw() senza check. */
 }
 
 static void tick(void)

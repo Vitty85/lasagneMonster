@@ -47,7 +47,22 @@ int isControl(int type)
 		return 1;
 	}
 
-	return ((key != 0 && app.keyboard[key]) || (btn != -1 && app.joypadButton[btn]));
+	/*
+	 * Gli indici provengono dal file di configurazione e potrebbero essere
+	 * fuori intervallo (config corrotto o vecchio): validarli prima di usare
+	 * gli array per evitare letture fuori bounds.
+	 */
+	if (key != 0 && key < MAX_KEYBOARD_KEYS && app.keyboard[key])
+	{
+		return 1;
+	}
+
+	if (btn != -1 && btn < SDL_CONTROLLER_BUTTON_MAX && app.joypadButton[btn])
+	{
+		return 1;
+	}
+
+	return 0;
 }
 
 int isAcceptControl(void)
@@ -63,12 +78,12 @@ void clearControl(int type)
 	key = app.config.keyControls[type];
 	btn = app.config.joypadControls[type];
 
-	if (key != 0)
+	if (key != 0 && key < MAX_KEYBOARD_KEYS)
 	{
 		app.keyboard[key] = 0;
 	}
 
-	if (btn != 0)
+	if (btn != 0 && btn < SDL_CONTROLLER_BUTTON_MAX)
 	{
 		app.joypadButton[btn] = 0;
 	}

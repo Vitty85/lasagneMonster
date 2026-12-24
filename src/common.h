@@ -18,6 +18,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
+#ifndef COMMON_H
+#define COMMON_H
+
 #include "stdlib.h"
 #include "stdio.h"
 #include "string.h"
@@ -28,3 +31,5 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "defs.h"
 #include "structs.h"
+
+#endif /* COMMON_H */

@@ -19,6 +19,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "stage.h"
+#include "../game/slots.h"
+
+extern void loadGame(int slot);
+extern void loadAllStages(void);
 
 static void logic(void);
 static void draw(void);
@@ -32,16 +36,19 @@ static void drawMenu(void);
 static void transfer(void);
 static void resume(void);
 static void load(void);
+static void save(void);
 static void stats(void);
 static void options(void);
 static void quit(void);
 static void drawLights(void);
 static void returnFromRadar(void);
+static void returnFrom(void);
 
 static int show;
 static AtlasImage *backgroundTile;
 static Widget *resumeWidget;
 static Widget *loadWidget;
+static Widget *saveWidget;
 static Widget *statsWidget;
 static Widget *optionsWidget;
 static Widget *quitWidget;
@@ -66,7 +73,9 @@ void initStage(int stageId, int wipeType)
 
 	loadWidget = getWidget("load", "stage");
 	loadWidget->action = load;
-	loadWidget->disabled = 1;
+
+	saveWidget = getWidget("save", "stage");
+	saveWidget->action = save;
 
 	statsWidget = getWidget("stats", "stage");
 	statsWidget->action = stats;
@@ -387,6 +396,30 @@ static void initBackgroundData(void)
 
 static void load(void)
 {
+	/* Carica l'ultimo salvataggio (stessa logica del "Continue" dal titolo) */
+
+	showWidgets("stage", 0);
+
+	destroyStage();
+
+	loadGame(game.currentSlot);
+
+	loadAllStages();
+
+	initStage(game.stageId, WIPE_IN);
+
+	app.save.saving = FPS * 2;
+}
+
+/* Salvataggio manuale dal menu di pausa: apre la UI di scelta slot
+ * in modalita' SAVE. Al termine torna al menu di pausa. */
+static void save(void)
+{
+	previousWidget = saveWidget;
+
+	showWidgets("stage", 0);
+
+	initSlots(SLOT_MODE_SAVE, returnFrom, returnFrom);
 }
 
 static void resume(void)

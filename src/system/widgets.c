@@ -89,7 +89,13 @@ void doWidgets(const char *groupName)
 			{
 				playSound(SND_TIP, 0);
 
-				app.selectedWidget->action();
+				/* action puo' essere NULL (es. WT_SELECT in slots.c che non
+				 * richiede un'azione al cambio valore): proteggerci dal salto
+				 * a indirizzo 0 che causerebbe SIGSEGV. */
+				if (app.selectedWidget->action != NULL)
+				{
+					app.selectedWidget->action();
+				}
 			}
 			else
 			{
@@ -141,7 +147,13 @@ static void changeWidgetValue(int dir)
 		app.selectedWidget->value = 0;
 	}
 
-	app.selectedWidget->action();
+	/* action puo' essere NULL per WT_SELECT senza callback (es. slotWidget
+	 * in slots.c): il cambio di valore e' sufficiente, non serve chiamare
+	 * un'azione. Senza questo check si verifica SIGSEGV saltando a 0x0. */
+	if (app.selectedWidget->action != NULL)
+	{
+		app.selectedWidget->action();
+	}
 
 	playSound(SND_TIP, 0);
 }

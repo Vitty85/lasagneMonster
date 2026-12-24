@@ -25,6 +25,14 @@
 	},
 	{
 		"type" : "WT_BUTTON",
+		"name" : "credits",
+		"groupName" : "title",
+		"x" : -1,
+		"y" : 500,
+		"text" : "Credits"
+	},
+	{
+		"type" : "WT_BUTTON",
 		"name" : "quit",
 		"groupName" : "title",
 		"x" : -1,

@@ -80,11 +80,24 @@ void drawLightEffect(int x, int y, int size, int r, int g, int b, int a)
 {
 	SDL_Rect dest;
 
-	x /= 5;
-	y /= 5;
-
-	dest.w = size;
-	dest.h = size;
+	/*
+	 * La lightMap ora e' alla stessa risoluzione dello schermo
+	 * (SCREEN_WIDTH x SCREEN_HEIGHT), quindi le coordinate non
+	 * vanno piu' riscalate: il divide per 5 era legato alla
+	 * vecchia lightMap 256x144 e causava luci disegnate in
+	 * posizioni sbagliate (in alto a sinistra) o non visibili.
+	 */
+	/*
+	 * Moltiplicatore di scala globale: i valori size passati dalle
+	 * entita' (75 per lampioni, 160 per il giocatore, 16-64 per gli
+	 * altri oggetti) sono troppo piccoli rispetto a uno schermo
+	 * 1280x720: ogni luce copriva meno dello 0.5% dello schermo e
+	 * l'area illuminata risultava trascurabile. Moltiplicando per 3
+	 * le luci diventano proporzionate allo schermo senza dover
+	 * modificare i singoli valori nelle entita'.
+	 */
+	dest.w = size * 3;
+	dest.h = size * 3;
 
 	dest.x = x - (dest.w / 2);
 	dest.y = y - (dest.h / 2);

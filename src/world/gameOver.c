@@ -130,6 +130,10 @@ static void restartAtCheckpoint(void)
 	stage->entityTail->next = world.player;
 	stage->entityTail = world.player;
 
+	/* Il player rientra nella lista della stage: il flag viene
+	 * riimpostato perche' entityInStage() e' ora O(1). */
+	world.player->inStage = 1;
+
 	/* reduce time by 5 minutes */
 	game.time -= (FPS * 60 * 5);
 
@@ -158,7 +162,7 @@ static void reloadGame(void)
 
 	destroyGame();
 
-	loadGame();
+	loadGame(game.currentSlot);
 
 	initStage(game.stageId, WIPE_IN);
 

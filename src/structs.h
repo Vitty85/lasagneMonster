@@ -89,6 +89,13 @@ struct Entity {
 	Entity *owner;
 	Entity *riding;
 	Entity *next;
+	/*
+	 * Flag O(1): l'entita' e' attualmente nella lista della stage.
+	 * Sostituisce la scansione O(n) di entityInStage() che veniva
+	 * chiamata per ogni candidato del quadtree (draw/collisioni),
+	 * causando O(candidati x entita) per frame: pesante sui SoC lenti.
+	 */
+	int inStage;
 };
 
 typedef struct {
@@ -294,6 +301,7 @@ typedef struct {
 	int totalStatEntities;
 	long time;
 	unsigned int stats[STAT_MAX];
+	int currentSlot;
 } Game;
 
 struct Widget {

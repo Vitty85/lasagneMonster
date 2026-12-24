@@ -183,6 +183,21 @@ static void damage(int amount, int damageType)
 	self->alive = ALIVE_DEAD;
 }
 
+/*
+ * Verifica che un puntatore a funzione sia plausibile: deve cadere
+ * nel range del codice del programma. Serve a scartare la spazzatura
+ * left in memoria freeata e partially riutilizzata da malloc: un
+ *'entita' deallocata puo' passare isAlive() (legge memoria libera)
+ * ma il suo campo damage puo' contenere un indirizzo casuale che,
+ * invocato, causa SIGSEGV (frame #0 in ??).
+ */
+static int isPlausibleFunc(void *p)
+{
+	uintptr_t addr = (uintptr_t)p;
+
+	return addr >= 0x1000 && addr < 0x7fffffffffff0000ULL;
+}
+
 static void touch(Entity *other)
 {
 	Entity *oldSelf;
@@ -192,7 +207,7 @@ static void touch(Entity *other)
 	{
 		if (other != NULL)
 		{
-			if (other->damage && !isBulletOwner(other))
+			if (other->damage && isPlausibleFunc(other->damage) && !isBulletOwner(other))
 			{
 				b = (Bullet*)self->data;
 
@@ -237,7 +252,11 @@ static int isBulletOwner(Entity *other)
 	{
 		return 1;
 	}
-	else if (other != NULL)
+	/* Protegge da dangling pointer: la ricorsione prosegue solo se
+	 * other e' un proiettile con un owner valido. Senza questo guard,
+	 * other->owner potrebbe puntare a memoria gia' liberata (un nemico
+	 * morto) e la ricorsione causerebbe un SIGSEGV. */
+	else if (other != NULL && other->type == ET_BULLET && other->owner != NULL)
 	{
 		return isBulletOwner(other->owner);
 	}
@@ -264,7 +283,9 @@ static Entity *initBullet(Entity *owner, int amount, int damageType)
 	e->facing = owner->facing;
 	e->dx = owner->facing == FACING_RIGHT ? 12 : -12;
 	e->flags = EF_WEIGHTLESS+EF_NO_MAP_BOUNDS+EF_DELETE+EF_TRANSIENT;
-	e->owner = self;
+	/* Usa il parametro owner, non la globale self: initBullet viene
+	 * chiamata da funzioni che ricevono gia' il proprietario corretto. */
+	e->owner = owner;
 
 	e->tick = tick;
 	e->damage = damage;

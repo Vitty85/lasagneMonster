@@ -72,7 +72,7 @@ static void doMouseWheel(SDL_MouseWheelEvent *event)
 
 static void doButtonDown(SDL_JoyButtonEvent *event)
 {
-	if (event->state == SDL_PRESSED)
+	if (event->state == SDL_PRESSED && event->button < SDL_CONTROLLER_BUTTON_MAX)
 	{
 		app.joypadButton[event->button] = 1;
 
@@ -82,7 +82,7 @@ static void doButtonDown(SDL_JoyButtonEvent *event)
 
 static void doButtonUp(SDL_JoyButtonEvent *event)
 {
-	if (event->state == SDL_RELEASED)
+	if (event->state == SDL_RELEASED && event->button < SDL_CONTROLLER_BUTTON_MAX)
 	{
 		app.joypadButton[event->button] = 0;
 	}
@@ -96,9 +96,44 @@ static void doJoyAxis(SDL_JoyAxisEvent *event)
 	}
 }
 
+/*
+ * Some devices (e.g. Anbernic RG353V) report the D-pad as an SDL hat switch
+ * instead of (or in addition to) axis events. Map the hat directions onto the
+ * virtual joystick axes used by the game so that the D-pad works correctly.
+ */
+static void doJoyHat(SDL_JoyHatEvent *event)
+{
+	if (event->hat != SDL_HAT_CENTERED)
+	{
+		if (event->hat & SDL_HAT_LEFT)
+		{
+			app.joypadAxis[JOYPAD_AXIS_X] = -32768;
+		}
+		else if (event->hat & SDL_HAT_RIGHT)
+		{
+			app.joypadAxis[JOYPAD_AXIS_X] = 32768;
+		}
+
+		if (event->hat & SDL_HAT_UP)
+		{
+			app.joypadAxis[JOYPAD_AXIS_Y] = -32768;
+		}
+		else if (event->hat & SDL_HAT_DOWN)
+		{
+			app.joypadAxis[JOYPAD_AXIS_Y] = 32768;
+		}
+	}
+	else
+	{
+		app.joypadAxis[JOYPAD_AXIS_X] = 0;
+		app.joypadAxis[JOYPAD_AXIS_Y] = 0;
+	}
+}
+
 void doInput(void)
 {
 	SDL_Event event;
+	int winW, winH;
 
 	while (SDL_PollEvent(&event))
 	{
@@ -136,6 +171,10 @@ void doInput(void)
 				doJoyAxis(&event.jaxis);
 				break;
 
+			case SDL_JOYHATMOTION:
+				doJoyHat(&event.jhat);
+				break;
+
 			case SDL_QUIT:
 				exit(0);
 				break;
@@ -146,4 +185,24 @@ void doInput(void)
 	}
 
 	SDL_GetMouseState(&app.mouse.x, &app.mouse.y);
+
+	/*
+	 * Il rendering avviene su un backBuffer fisso (SCREEN_WIDTH x SCREEN_HEIGHT)
+	 * che viene esteso alla finestra reale in presentScene. Le coordinate del
+	 * mouse restituite da SDL sono invece nello spazio della finestra: se la
+	 * finestra ha una risoluzione diversa da 1280x720 (o viene ridimensionata)
+	 * le coordinate non corrispondono a quelle del disegno e il puntatore
+	 * risulta sfasato (nel map editor si agitava su tile sbagliati).
+	 * Convertiamo quindi le coordinate finestra -> coordinate logiche.
+	 */
+	if (app.window != NULL)
+	{
+		SDL_GetWindowSize(app.window, &winW, &winH);
+
+		if (winW > 0 && winH > 0)
+		{
+			app.mouse.x = (app.mouse.x * SCREEN_WIDTH) / winW;
+			app.mouse.y = (app.mouse.y * SCREEN_HEIGHT) / winH;
+		}
+	}
 }

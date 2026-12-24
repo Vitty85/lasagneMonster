@@ -19,13 +19,21 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "title.h"
+#include "slots.h"
 
 static void logic(void);
 static void draw(void);
 static void newGame(void);
 static void continueGame(void);
 static void options(void);
+static void credits(void);
+static void creditsLogic(void);
+static void creditsDraw(void);
 static void quit(void);
+
+/* Callback invocate da slots.c al termine della scelta dello slot */
+static void newGameDone(void);
+static void continueGameDone(void);
 
 static Widget *previousWidget;
 static void (*oldLogic)(void);
@@ -45,6 +53,9 @@ void initTitle(void)
 
 	w = getWidget("options", "title");
 	w->action = options;
+
+	w = getWidget("credits", "title");
+	w->action = credits;
 
 	w = getWidget("quit", "title");
 	w->action = quit;
@@ -108,15 +119,18 @@ static void returnFrom(void)
 
 static void newGame(void)
 {
-	char filename[MAX_PATH_LENGTH];
-
-	sprintf(filename, "%s/%s", app.saveDir, SAVE_FILENAME);
-
-	deleteFile(filename);
-
-	app.save.saving = FPS * 2;
+	previousWidget = app.selectedWidget;
 
 	showWidgets("title", 0);
+
+	/* Chiede allo utente lo slot in cui salvare la nuova partita.
+	 * Il back torna al menu titolo senza toccare lo stage. */
+	initSlots(SLOT_MODE_NEW, newGameDone, returnFrom);
+}
+
+static void newGameDone(void)
+{
+	app.save.saving = FPS * 2;
 
 	destroyStage();
 
@@ -127,11 +141,18 @@ static void newGame(void)
 
 static void continueGame(void)
 {
+	previousWidget = app.selectedWidget;
+
 	showWidgets("title", 0);
 
-	destroyStage();
+	/* Mostra la lista degli slot e carica quello scelto.
+	 * Il back torna al menu titolo senza toccare lo stage. */
+	initSlots(SLOT_MODE_CONTINUE, continueGameDone, returnFrom);
+}
 
-	loadGame();
+static void continueGameDone(void)
+{
+	destroyStage();
 
 	loadAllStages();
 
@@ -145,6 +166,45 @@ static void options(void)
 	showWidgets("title", 0);
 
 	initOptions(returnFrom);
+}
+
+/* Schermata crediti: mostra il testo e torna al menu con ESC/clic */
+static void credits(void)
+{
+	previousWidget = app.selectedWidget;
+
+	showWidgets("title", 0);
+
+	app.delegate.logic = creditsLogic;
+	app.delegate.draw = creditsDraw;
+}
+
+static void creditsLogic(void)
+{
+	doWipe();
+
+	if (app.keyboard[SDL_SCANCODE_ESCAPE])
+	{
+		app.keyboard[SDL_SCANCODE_ESCAPE] = 0;
+
+		returnFrom();
+	}
+}
+
+static void creditsDraw(void)
+{
+	oldDraw();
+
+	drawText(SCREEN_WIDTH / 2, 100, 48, TEXT_CENTER, app.colors.white, "Credits");
+
+	drawText(SCREEN_WIDTH / 2, 200, 28, TEXT_CENTER, app.colors.white, "Programming: Parallel Realities");
+	drawText(SCREEN_WIDTH / 2, 250, 28, TEXT_CENTER, app.colors.white, "Music: Zander Noriega, Kevin MacLeod, Mini Epic Theme");
+	drawText(SCREEN_WIDTH / 2, 300, 28, TEXT_CENTER, app.colors.white, "Sound effects: Freesound.org (CC-BY / CC-BY-SA / CC0)");
+	drawText(SCREEN_WIDTH / 2, 350, 28, TEXT_CENTER, app.colors.white, "Graphics: Parallel Realities");
+	drawText(SCREEN_WIDTH / 2, 420, 24, TEXT_CENTER, app.colors.white, "Licensed under GPL v2.0");
+	drawText(SCREEN_WIDTH / 2, 470, 24, TEXT_CENTER, app.colors.white, "Sound assets: CC-BY / CC-BY-SA (non-commercial)");
+
+	drawText(SCREEN_WIDTH / 2, SCREEN_HEIGHT - 60, 28, TEXT_CENTER, app.colors.white, "Press ESC to return");
 }
 
 static void quit(void)

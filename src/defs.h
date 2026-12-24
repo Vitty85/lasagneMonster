@@ -30,6 +30,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define CONFIG_FILENAME    "config.json"
 #define SAVE_FILENAME      "game.json"
 
+/* Fase 4: slot di salvataggio multipli */
+#define SAVE_SLOT_COUNT    3
+#define SAVE_FILENAME_FMT  "save%d.json"
+
 #define FPS   60
 
 #define MAX_TILES    255
@@ -49,7 +53,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define MAX_TIPS    12
 
-#define MAX_QT_CANDIDATES   256
+#define MAX_QT_CANDIDATES   1024
 
 #define MAX_NAME_LENGTH           32
 #define MAX_DESCRIPTION_LENGTH    256
@@ -226,6 +230,12 @@ enum
 	CONTROL_USE,
 	CONTROL_MAP,
 	CONTROL_PAUSE,
+	CONTROL_TOGGLE_LIGHTS,
+	CONTROL_FLOOD_FILL,
+	CONTROL_FLOOD_CLEAR,
+	CONTROL_MODE_TILE,
+	CONTROL_MODE_ENT,
+	CONTROL_MODE_PICK,
 	CONTROL_MAX
 };
 

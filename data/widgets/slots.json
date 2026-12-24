@@ -1,0 +1,37 @@
+[
+	{
+		"type" : "WT_SELECT",
+		"name" : "slot",
+		"groupName" : "slots",
+		"x" : 300,
+		"y" : 200,
+		"text" : "Slot",
+		"options" : [
+			"Slot 1", "Slot 2", "Slot 3"
+		]
+	},
+	{
+		"type" : "WT_BUTTON",
+		"name" : "confirm",
+		"groupName" : "slots",
+		"x" : 300,
+		"y" : 300,
+		"text" : "Load"
+	},
+	{
+		"type" : "WT_BUTTON",
+		"name" : "delete",
+		"groupName" : "slots",
+		"x" : 300,
+		"y" : 375,
+		"text" : "Delete"
+	},
+	{
+		"type" : "WT_BUTTON",
+		"name" : "back",
+		"groupName" : "slots",
+		"x" : 300,
+		"y" : 450,
+		"text" : "Back"
+	}
+]

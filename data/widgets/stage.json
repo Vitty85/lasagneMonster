@@ -17,10 +17,18 @@
 	},
 	{
 		"type" : "WT_BUTTON",
-		"name" : "stats",
+		"name" : "save",
 		"groupName" : "stage",
 		"x" : -1,
 		"y" : 350,
+		"text" : "Save"
+	},
+	{
+		"type" : "WT_BUTTON",
+		"name" : "stats",
+		"groupName" : "stage",
+		"x" : -1,
+		"y" : 425,
 		"text" : "Stats"
 	},
 	{
@@ -28,7 +36,7 @@
 		"name" : "options",
 		"groupName" : "stage",
 		"x" : -1,
-		"y" : 425,
+		"y" : 500,
 		"text" : "Options"
 	},
 	{
@@ -36,7 +44,7 @@
 		"name" : "quit",
 		"groupName" : "stage",
 		"x" : -1,
-		"y" : 500,
+		"y" : 575,
 		"text" : "Quit"
 	}
 ]

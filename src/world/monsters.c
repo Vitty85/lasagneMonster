@@ -267,7 +267,16 @@ static void touch(Entity *other)
 
 		self = other;
 
-		world.player->damage(m->touchDamage, DT_SLIME);
+		/*
+		 * Difesa: world.player->damage potrebbe essere NULL se il
+		 * player non ha ancora inizializzato i suoi handler (es. durante
+		 * il transition tra scene). Un call indiretta a NULL causerebbe
+		 * 0xC0000005 all'indirizzo 0x0.
+		 */
+		if (world.player && world.player->damage)
+		{
+			world.player->damage(m->touchDamage, DT_SLIME);
+		}
 
 		self = oldSelf;
 	}
