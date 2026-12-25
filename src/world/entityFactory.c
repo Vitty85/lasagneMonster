@@ -89,8 +89,11 @@ Entity *spawnEntity(void)
 	stage->entityTail = e;
 
 	/* L'entita' entra nella lista della stage: flag O(1) per
-	 * entityInStage() (vedi structs.h). */
+	 * entityInStage() (vedi structs.h). Il magic a 64 bit viene
+	 * impresso in lockstep: entityInStage() lo verifica per
+	 * scartare entita' freeata la cui memoria e' stata riutilizzata. */
 	e->inStage = 1;
+	e->magic = ENTITY_MAGIC;
 
 	initEntity(e);
 
@@ -170,6 +173,7 @@ Entity **initAllEnts(int *numEnts)
 	{
 		e = malloc(sizeof(Entity));
 		memset(e, 0, sizeof(Entity));
+		e->magic = ENTITY_MAGIC;
 
 		initFunc->init(e);
 

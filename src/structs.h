@@ -18,6 +18,18 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
+/*
+ * Valore "magic" a 64 bit impresso in ogni Entity viva. Viene
+ * verificato da entityInStage() per distinguere in modo affidabile
+ * un'entita' valida da una freeata la cui memoria e' stata gia'
+ * riutilizzata da malloc: in quel caso i campi (alive/inStage)
+ * contengono spazzatura che puo' passare isAlive(), portando a
+ * SIGSEGV quando other->damage (puntatore spazzatura) viene
+ * invocato. Un int casuale passa il filtro inStage con probabilita'
+ * ~50%; un magic a 64 bit con probabilita' ~2^-64.
+ */
+#define ENTITY_MAGIC 0x4C415341474E452FULL /* "LASAGNE!" */
+
 typedef struct Texture Texture;
 typedef struct Entity Entity;
 typedef struct Quadtree Quadtree;
@@ -96,6 +108,14 @@ struct Entity {
 	 * causando O(candidati x entita) per frame: pesante sui SoC lenti.
 	 */
 	int inStage;
+	/*
+	 * Firma di validita' a 64 bit, in lockstep con inStage: viene
+	 * impressa in spawnEntity/initAllEnts (accoppiata a inStage=1)
+	 * e azzerata alla rimozione dalla lista (accoppiata a inStage=0).
+	 * entityInStage() la verifica per scartare le entita' freeate la
+	 * cui memoria e' stata riutilizzata (vedi ENTITY_MAGIC).
+	 */
+	unsigned long long magic;
 };
 
 typedef struct {

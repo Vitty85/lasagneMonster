@@ -246,13 +246,26 @@ static void removeEntity(Entity *e, Quadtree *root)
 	int i, j;
 
 	/*
-	 * Compatta l'array rimuovendo l'entita' e i buchi NULL: ordinare
-	 * elementi NULL con un comparatore non coerente porta qsort a
-	 * comportamento indefinito (crash). Si ordina solo il blocco valido.
+	 * CRASH FIX (heap-use-after-free segnalato da ASAN): la
+	 * compattazione deve scorrere SOLO fino a numEnts, non fino a
+	 * capacity. Scorrendo fino a capacity si raccoglievano anche i
+	 * residui oltre numEnts (puntatori gia' rimossi in precedenza,
+	 * eventualmente free()ati): al passo successivo venivano
+	 * "risorti" dentro numEnts e restituiti da getAllEntsWithin.
+	 *
+	 * Esempio con nodo [A, B, C] (C = proiettile):
+	 *   rimuovi B -> [A, C, C-residuo]  numEnts=2
+	 *   rimuovi C -> [A, C, C, C]       numEnts=1   (C freeato!)
+	 *   rimuovi A -> [C, C, ...]        numEnts=2   (C risorto)
+	 * Il proiettile freeato tornava cosi' nei candidates e
+	 * isAlive()/touch() leggevano memoria deallocata -> SIGSEGV.
+	 *
+	 * Iterando solo su [0, numEnts) la coda oltre numEnts viene
+	 * ignorata e non puo' piu' risorgere.
 	 */
-	for (i = 0, j = 0 ; i < root->capacity ; i++)
+	for (i = 0, j = 0 ; i < root->numEnts ; i++)
 	{
-		if (root->ents[i] != e && root->ents[i] != NULL)
+		if (root->ents[i] != e)
 		{
 			root->ents[j++] = root->ents[i];
 		}

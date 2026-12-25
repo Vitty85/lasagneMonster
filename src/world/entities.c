@@ -121,6 +121,22 @@ void doEntities(void)
 				}
 
 				/*
+				 * CRASH FIX (use-after-free su e->riding): altre entita'
+				 * possono avere riding == e (es. rider su una piattaforma).
+				 * Se e viene free()ata, move() (e->riding->dy) e la
+				 * seconda passata di doEntities() (push su e->riding->dx)
+				 * leggerebbero memoria gia' deallocata. Azzeriamo il
+				 * riferimento prima di liberare l'entita'.
+				 */
+				for (Entity *o = stage->entityHead.next ; o != NULL ; o = o->next)
+				{
+					if (o->riding == e)
+					{
+						o->riding = NULL;
+					}
+				}
+
+				/*
 				 * CRASH FIX: l'entita' puo' essere ancora presente nel
 				 * quadtree (aggiunta da moveToEntities/dropToFloor o
 				 * riaggiunta durante la push() ricorsiva). Se viene
@@ -775,6 +791,17 @@ static int isAlive(Entity *e)
  * dispositivi lenti. Ora il flag Entity::inStage viene mantenuto da
  * spawnEntity (impostato) e da doEntities/destroyEntities/mapEditor
  * (azzerato alla rimozione dalla lista), rendendo il test O(1).
+ *
+ * CRASH FIX (SIGSEGV in touch -> other->damage): il solo flag inStage
+ * NON basta. Un'entita' free()ata la cui memoria viene subito
+ * riutilizzata da malloc puo' avere inStage != 0 per spazzatura e
+ * passare il filtro: moveToEntities chiamava poi touch() su di essa
+ * e invocava other->damage (indirizzo casuale non mappato, es.
+ * 0x31ff31) -> SIGSEGV. Il campo magic a 64 bit (ENTITY_MAGIC,
+ * impresso da spawnEntity/initAllEnts) rende il test affidabile:
+ * la memoria riutilizzata contiene quasi certamente magic !=
+ * ENTITY_MAGIC (probabilita' di falso positivo ~2^-64 contro ~50%
+ * di un int casuale), quindi il fantasma viene scartato qui.
  */
 static int entityInStage(Entity *e)
 {
@@ -783,7 +810,7 @@ static int entityInStage(Entity *e)
 		return 0;
 	}
 
-	return e->inStage;
+	return e->magic == ENTITY_MAGIC && e->inStage;
 }
 
 static int entityComparator(const void *a, const void *b)
