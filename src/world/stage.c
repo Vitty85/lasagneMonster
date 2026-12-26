@@ -357,6 +357,15 @@ static void transfer(void)
 
 	destroyStage();
 
+	/*
+	 * CRASH FIX (heap-use-after-free in drawBossHealth): destroyStage()
+	 * libera le entita' della stage, incluso il Boss (e->data). Se il
+	 * puntatore world.boss non viene azzerato, drawBossHealth() (hud.c)
+	 * leggerebbe memoria gia' deallocata durante i credits finali
+	 * (ending richiama draw() -> drawGame() -> drawHud()).
+	 */
+	world.boss = NULL;
+
 	/* Il livello finale non e' uno stage giocabile: mostra i credits */
 	if (transferCube.targetStage == FINAL_STAGE_ID)
 	{

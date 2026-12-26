@@ -2,6 +2,14 @@
 
 Tutte le modifiche rilevanti di questo progetto sono documentate in questo file.
 
+## [1.0.0] - 2026-12-26
+
+### Corretto
+- Crash heap-use-after-free dopo aver battuto il boss del livello 33: al passaggio al livello finale (credits) `transfer()` chiamava `destroyStage()` che liberava la memoria del boss (`e->data`), ma il puntatore globale `world.boss` restava puntato a memoria deallocata. Durante i credits `ending.c` richiama `draw() → drawGame() → drawHud() → drawBossHealth()` (hud.c) che leggeva `world.boss->health` da memoria già freeata (rilevato da ASan). Ora `world.boss` viene azzerato subito dopo `destroyStage()` in `src/world/stage.c::transfer()`.
+
+### Modificato
+- Versione del progetto portata a 1.0.0.
+
 ## [0.9.0] - 2026-12-26
 
 ### Aggiunto
