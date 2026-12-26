@@ -290,6 +290,14 @@
 			"x":	1248,
 			"y":	2256,
 			"facing":	"FACING_RIGHT"
+		}, {
+			"type":	"trafficLight",
+			"name":	"",
+			"x":	160,
+			"y":	1640,
+			"facing":	"FACING_RIGHT",
+			"targetName":	"bossDoor",
+			"on":	0
 		}],
 	"map":	{
 		"data":	"eJzt10kOgzAMBdCrcARY5P5X66IDlAJOi0oGPb1dJEy+HSIxDiMAAAAAAAAA0LzpMqWT7uXv6z21kr/0Drall8/V359vJ//2vu43VtyBFNSp31H+qAMprFO/930/z/KU2YH8/Ll1yuafV7/twBTcBLWejzh/XgeifC3nX852b8K95T9bZ92jevNvzfbsbtOjbgv5/1N1/m56zb8+N0ufd0dv+dOwviNb/f89mmPehNvOf5XSSQEAAAAAAAAAAAAAAAAAAAAAAAAo5wYHYwP",

@@ -41,7 +41,7 @@
 			"y":	3552,
 			"facing":	"FACING_RIGHT",
 			"targetStage":	33,
-			"targetFlag":	"right",
+			"targetFlag":	"top",
 			"w":	1,
 			"h":	3
 		}, {

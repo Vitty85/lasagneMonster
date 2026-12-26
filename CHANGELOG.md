@@ -2,6 +2,19 @@
 
 Tutte le modifiche rilevanti di questo progetto sono documentate in questo file.
 
+## [0.9.0] - 2026-12-26
+
+### Aggiunto
+- Schermata finale dei credits (`src/world/ending.c`, `src/world/ending.h`): toccare il transferCube del livello finale (id 34) avvia `initEnding()` invece di caricare uno stage.
+- Nuovo semaforo (`trafficLight`) nello stage 028 che controlla la porta del boss (`bossDoor`).
+
+### Corretto
+- Stage 032 → 033: il transferCube usava `targetFlag: "right"` ma il punto di partenza non esisteva, causando un crash al passaggio di livello. Ora il passaggio avviene dal punto `top`.
+- Stage 033 → 034: il transferCube puntava allo stage 21 creando un loop infinito; ora porta al livello finale 34 (schermata dei credits).
+
+### Modificato
+- Versione del progetto portata a 0.9.0.
+
 ## [0.8.0] - 2026-12-25
 
 ### Corretto

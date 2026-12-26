@@ -20,9 +20,14 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "stage.h"
 #include "../game/slots.h"
+#include "ending.h"
 
 extern void loadGame(int slot);
 extern void loadAllStages(void);
+
+/* Id del livello finale: toccare il transferCube con questo target
+ * porta alla schermata dei credits invece di caricare uno stage. */
+#define FINAL_STAGE_ID 34
 
 static void logic(void);
 static void draw(void);
@@ -351,6 +356,14 @@ static void transfer(void)
 	facing = world.player->facing;
 
 	destroyStage();
+
+	/* Il livello finale non e' uno stage giocabile: mostra i credits */
+	if (transferCube.targetStage == FINAL_STAGE_ID)
+	{
+		initEnding();
+
+		return;
+	}
 
 	initStage(transferCube.targetStage, WIPE_NONE);
 
